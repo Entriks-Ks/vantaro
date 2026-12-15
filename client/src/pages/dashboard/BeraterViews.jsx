@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, ArrowRight, BadgeCheck, Bell, Building2, Calendar as CalendarIcon, CalendarClock, Camera, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Cookie, CreditCard, Download, Eye, EyeOff, FileCheck2, FileText, Filter, Flag, Globe, GraduationCap, KeyRound, LayoutGrid, List, Lock, LogOut, Mail, MapPin, MessageCircle, Paperclip, Pencil, Phone, Printer, Receipt, Save, Search, Send, Settings, Shield, ShieldCheck, Sparkles, StickyNote, Trash2, User, UserPlus, Users, Wand2, X } from 'lucide-react';
@@ -77,6 +77,7 @@ import {
 } from '../../lib/brokerSettings';
 import { applyConsent, CONSENT_STORAGE_KEY, DEFAULT_PREFS, readStoredConsent } from '../../lib/analytics';
 import CheckoutConfirmModal from '../../components/CheckoutConfirmModal';
+import useBackForwardCacheRestore from '../../hooks/useBackForwardCacheRestore';
 import {
   CLOSE_OUTCOMES,
   LEAD_STATUSES,
@@ -4075,6 +4076,9 @@ export function BeraterPayments() {
   const [leadsUsed, setLeadsUsed] = useState(0);
   const [checkout, setCheckout] = useState(null);
   const [paying, setPaying] = useState(false);
+  // Back from the bank page restores this page from the browser cache with "paying" still set.
+  const unlockCheckout = useCallback(() => setPaying(false), []);
+  useBackForwardCacheRestore(unlockCheckout);
   const [syncingId, setSyncingId] = useState('');
   const [invoiceBusyId, setInvoiceBusyId] = useState('');
   const [error, setError] = useState('');

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -63,6 +63,7 @@ import { useBroker } from '../../hooks/useBroker';
 import { returnTo, returnLabel } from './LeadDetail';
 import { OneTimeDiscountOffer, oneTimePickFor, visibleOneTimeOffers } from './OneTimeDiscountOffer';
 import CheckoutConfirmModal from '../../components/CheckoutConfirmModal';
+import useBackForwardCacheRestore from '../../hooks/useBackForwardCacheRestore';
 import { L } from '../../lib/i18n';
 
 const MIN_LEADS = 10;
@@ -524,6 +525,9 @@ export function EnergyOrders() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [paying, setPaying] = useState(false);
+  // Back from the bank page restores this page from the browser cache with "paying" still set.
+  const unlockCheckout = useCallback(() => setPaying(false), []);
+  useBackForwardCacheRestore(unlockCheckout);
   const [syncingId, setSyncingId] = useState('');
   const [invoiceBusyId, setInvoiceBusyId] = useState('');
 

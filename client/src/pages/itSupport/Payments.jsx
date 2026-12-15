@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Ban, CreditCard, ExternalLink, FilePlus2, FileText, RefreshCw, RotateCcw } from 'lucide-react';
+import useBackForwardCacheRestore from '../../hooks/useBackForwardCacheRestore';
 import { checkoutItTestPayment, openPaymentInvoice } from '../../lib/payments';
 import { api } from './api';
 import ActivityTimeline from './ActivityTimeline';
@@ -83,8 +84,16 @@ const RETURN_BANNER = {
 };
 
 /** Real-money test of the live ProCredit flow, billed to the signed-in IT Support account. */
-function TestPaymentCard() {
+function TestPaymentCard({ onReturn }) {
   const dialog = useActionDialog();
+  const { open: openDialog } = dialog;
+  // Back from the bank page restores this page from the browser cache with the dialog still
+  // "busy": close it and reload the list, which now shows the abandoned test as open.
+  const restore = useCallback(() => {
+    openDialog(null);
+    onReturn?.();
+  }, [openDialog, onReturn]);
+  useBackForwardCacheRestore(restore);
   const start = (pkg) => dialog.open({
     title: L(`Testzahlung über ${pkg.amount}`, `Test payment of ${pkg.amount}`),
     description: L(
@@ -486,7 +495,7 @@ export default function PaymentsPage({ onChanged }) {
               {pick(RETURN_BANNER[returned][1])}
             </Banner>
           ) : null}
-          <TestPaymentCard />
+          <TestPaymentCard onReturn={changed} />
           <div className="its-stats is-compact">
             <Stat
               label={L('Bezahlt, Auftrag fehlt', 'Paid, order missing')}
