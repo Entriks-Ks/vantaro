@@ -314,7 +314,7 @@ function PreferencesCard({ lang, onLang }) {
 }
 
 export default function ProfilePage({ lang, onLang }) {
-  const { user, updateProfile, isAdmin } = useAuth();
+  const { user, updateProfile } = useAuth();
   // The console's own user endpoint says how this account signs in (password or Google/Apple).
   const self = useApi(user?.id ? `/users/${user.id}` : null);
   const account = self.data?.user;
@@ -329,7 +329,7 @@ export default function ProfilePage({ lang, onLang }) {
           <h1>{name}</h1>
           <p><Mail size={13} aria-hidden="true" /> {user?.email}</p>
           <div className="its-db-profile-chips">
-            <Chip tone="info" icon={false}><ShieldCheck size={12} /> {isAdmin ? 'Admin' : label(ROLE, user?.role)}</Chip>
+            <Chip tone="info" icon={false}><ShieldCheck size={12} /> {label(ROLE, user?.role)}</Chip>
             {account?.lastSignInAt ? <Chip icon={false}>{L('Letzter Login', 'Last sign-in')}: {formatDateTime(account.lastSignInAt)}</Chip> : null}
           </div>
         </div>
@@ -346,7 +346,7 @@ export default function ProfilePage({ lang, onLang }) {
           <Card title={L('Konto', 'Account')} description={L('Diese Angaben kann nur ein Admin ändern.', 'Only an admin can change these.')}>
             <KeyValue items={[
               [L('E-Mail', 'Email'), user?.email],
-              [L('Rolle', 'Role'), isAdmin ? 'Admin' : label(ROLE, user?.role)],
+              [L('Rolle', 'Role'), label(ROLE, user?.role)],
               [L('Anmeldung über', 'Signs in with'), account ? (providerList(account.providers) || L('E-Mail & Passwort', 'Email & password')) : '…'],
               [L('Konto-ID', 'Account ID'), <CopyId key="id" value={user?.id} />],
               [L('Registriert', 'Registered'), account?.createdAt ? formatDateTime(account.createdAt) : null],

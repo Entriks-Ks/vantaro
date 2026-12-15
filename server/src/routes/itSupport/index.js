@@ -16,18 +16,19 @@ import systemRouter from './system.js';
 import databaseRouter from './database.js';
 
 /**
- * IT Support console API. Open to the IT Support role and to admins.
+ * IT Support console API. Open to the IT Support role only: the technical side of the platform is
+ * IT Support's responsibility, admins run the business side in the admin portal.
  * Every change goes through requireAuditLog + logItAction, so it is traceable in the activity log.
  * Business settings (discounts, prices, complaint decisions, roles) are intentionally not exposed here.
  */
 const router = Router();
 
 /**
- * Like requireRole(IT_SUPPORT, ADMIN), but says which account the request came from. The browser keeps
+ * Like requireRole(IT_SUPPORT), but says which account the request came from. The browser keeps
  * one shared sign-in, so an open console tab sends another account's token after someone else signs in.
  */
 function requireConsoleRole(req, res, next) {
-  if ([ROLES.IT_SUPPORT, ROLES.ADMIN].includes(req.user?.role)) return next();
+  if (req.user?.role === ROLES.IT_SUPPORT) return next();
   const email = req.user?.email || '?';
   return res.status(403).json({
     code: 'not_it_support',

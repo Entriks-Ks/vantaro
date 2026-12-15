@@ -142,9 +142,11 @@ describe('access', () => {
     assert.match(result.body.error, /berater@vantaro.test/);
   });
 
-  test('IT Support and admins are allowed', async () => {
+  test('only IT Support is allowed, admins are not', async () => {
     assert.equal((await call('GET', '/system/activity')).status, 200);
-    assert.equal((await call('GET', '/system/activity', { token: admin.token })).status, 200);
+    const asAdmin = await call('GET', '/system/activity', { token: admin.token });
+    assert.equal(asAdmin.status, 403);
+    assert.equal(asAdmin.body.code, 'not_it_support');
   });
 
   test('changes are refused while the activity log table is missing', async () => {
@@ -530,7 +532,7 @@ describe('database explorer', () => {
     assert.equal(write.status, 404);
   });
 
-  test('only IT Support and admins can read the map', async () => {
+  test('only IT Support can read the map', async () => {
     const result = await call('GET', '/database/relations', { token: berater.token });
     assert.equal(result.status, 403);
   });

@@ -20,7 +20,7 @@ function paymentFlags(payment) {
   const flags = [];
   const ageMin = (Date.now() - new Date(payment.createdAt).getTime()) / 60000;
   if (payment.status === 'pending' && ageMin > STALE_PAYMENT_MINUTES) flags.push('pending_stale');
-  if (payment.status === 'paid' && !payment.requestId) flags.push('paid_without_request');
+  if (payment.status === 'paid' && !payment.requestId && !payment.itTest) flags.push('paid_without_request');
   return flags;
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, ExternalLink, FilePlus2, RefreshCw, RotateCcw } from 'lucide-react';
+import { Ban, CreditCard, ExternalLink, FilePlus2, FileText, RefreshCw, RotateCcw } from 'lucide-react';
+import { checkoutItTestPayment, openPaymentInvoice } from '../../lib/payments';
 import { api } from './api';
 import ActivityTimeline from './ActivityTimeline';
 import { formatDateTime, formatEuro, label, mapOptions, PAYMENT_EVENT, PAYMENT_STATUS, REQUEST_STATUS, SCOPE } from './format';
@@ -65,7 +66,67 @@ function PaymentStatus({ payment }) {
       <Chip tone={STATUS_TONE[payment.status]}>{label(PAYMENT_STATUS, payment.status)}</Chip>
       {(payment.flags || []).map((flag) => <Chip key={flag} tone={FLAG[flag].tone} icon={false}>{pick(FLAG[flag].text)}</Chip>)}
       {payment.testMode ? <Chip tone="neutral" icon={false}>Test</Chip> : null}
+      {payment.itTest ? <Chip tone="info" icon={false}>{L('IT-Test', 'IT test')}</Chip> : null}
     </div>
+  );
+}
+
+const TEST_PACKAGES = [
+  { id: 'IT_TEST_100', amount: '1,00 €', hint: ['Normaler Testfall', 'Standard test case'] },
+  { id: 'IT_TEST_1', amount: '0,01 €', hint: ['Kleinstbetrag – die Bank kann ihn ablehnen', 'Smallest amount – the bank may decline it'] },
+];
+
+const RETURN_BANNER = {
+  success: ['ok', ['Testzahlung erfolgreich. Rechnung und Beleg-E-Mail unten prüfen.', 'Test payment successful. Check the invoice and receipt email below.']],
+  failed: ['error', ['Testzahlung wurde von der Bank abgelehnt oder abgebrochen.', 'The test payment was declined or cancelled at the bank.']],
+  pending: ['warn', ['Die Bank meldet die Testzahlung noch als offen. Später „Mit Bank abgleichen“.', 'The bank still reports the test payment as open. Use "Check with bank" later.']],
+};
+
+/** Real-money test of the live ProCredit flow, billed to the signed-in IT Support account. */
+function TestPaymentCard() {
+  const dialog = useActionDialog();
+  const start = (pkg) => dialog.open({
+    title: L(`Testzahlung über ${pkg.amount}`, `Test payment of ${pkg.amount}`),
+    description: L(
+      'Echte Kartenzahlung über ProCredit – genau derselbe Ablauf wie beim Berater-Checkout.',
+      'Real card payment through ProCredit – exactly the same flow as the advisor checkout.',
+    ),
+    effects: [
+      L(`Sie werden zur Bankseite weitergeleitet und zahlen ${pkg.amount} mit einer echten Karte.`, `You are sent to the bank page and pay ${pkg.amount} with a real card.`),
+      L('Rechnung und Zahlungsbestätigung gehen an Ihr eigenes IT-Support-Konto.', 'Invoice and payment confirmation go to your own IT Support account.'),
+      L('Es wird kein Lead-Auftrag angelegt und kein Admin benachrichtigt.', 'No lead order is created and no admin is notified.'),
+      L('Danach landen Sie wieder hier bei der Zahlung. Erstattung über das ProCredit Merchant Portal.', 'Afterwards you land back here on the payment. Refund through the ProCredit merchant portal.'),
+    ],
+    confirmLabel: L('Weiter zur Bank', 'Continue to bank'),
+    onConfirm: async () => {
+      const result = await checkoutItTestPayment(pkg.id);
+      window.location.assign(result.redirectUrl);
+      // Keep the dialog busy while the browser leaves for the bank page.
+      await new Promise(() => {});
+    },
+  });
+
+  return (
+    <Card
+      title={L('Testzahlung (Bankverbindung prüfen)', 'Test payment (check the bank connection)')}
+      description={L(
+        'Nur für IT-Support: kleiner Echtzahlungs-Test über ProCredit, ohne Leads.',
+        'IT Support only: small real-money test through ProCredit, without leads.',
+      )}
+      actions={TEST_PACKAGES.map((pkg) => (
+        <Button key={pkg.id} icon={CreditCard} tone={pkg.id === 'IT_TEST_100' ? 'primary' : 'default'} title={pick(pkg.hint)} onClick={() => start(pkg)}>
+          {L(`${pkg.amount} testen`, `Test ${pkg.amount}`)}
+        </Button>
+      ))}
+    >
+      <p className="its-muted">
+        {L(
+          'Rechnung und Beleg-E-Mail gehen an Ihr Konto. 0,01 € kann von der Bank abgelehnt werden – das ist dann ein erwartetes Ergebnis.',
+          'Invoice and receipt email go to your account. The bank may decline 0,01 € – that is then an expected result.',
+        )}
+      </p>
+      {dialog.element}
+    </Card>
   );
 }
 
@@ -168,7 +229,7 @@ function PaymentDrawer({ id, onClose, onChanged }) {
         'Bezahltes Paket nachträglich als Lead-Auftrag anlegen, damit der Berater beliefert wird.',
         'Create the paid package as a lead order afterwards so the advisor gets their leads.',
       ),
-      hidden: payment.status !== 'paid' || Boolean(payment.requestId),
+      hidden: payment.status !== 'paid' || Boolean(payment.requestId) || payment.itTest,
       onClick: () => dialog.open({
         title: L('Lead-Auftrag nachträglich anlegen', 'Create lead order afterwards'),
         effects: [
@@ -187,6 +248,18 @@ function PaymentDrawer({ id, onClose, onChanged }) {
           refresh();
         },
       }),
+    },
+    {
+      id: 'invoice',
+      icon: FileText,
+      label: L('Rechnung öffnen (PDF)', 'Open invoice (PDF)'),
+      description: L(
+        'Dieselbe Rechnung, die der Kunde per E-Mail erhält – zum Prüfen von Betrag, Karte und Genehmigungscode.',
+        'The same invoice the customer receives by email – to check amount, card and approval code.',
+      ),
+      // The invoice endpoint serves the payer's own invoices only.
+      hidden: !payment.itTest || !['paid', 'refunded'].includes(payment.status),
+      onClick: () => openPaymentInvoice(payment.id).catch((err) => window.alert(err.message)),
     },
     {
       id: 'berater',
@@ -226,7 +299,9 @@ function PaymentDrawer({ id, onClose, onChanged }) {
             <div className="its-stack">
               <KeyValue items={[
                 [L('Berater', 'Advisor'), payment.berater ? `${payment.berater.fullName || '—'} (${payment.berater.email})` : payment.beraterId],
-                [L('Paket', 'Package'), `${payment.packageLabel} · ${payment.leadCount} Leads · ${label(SCOPE, payment.scope)}`],
+                [L('Paket', 'Package'), payment.itTest
+                  ? `${payment.packageLabel} · ${L('keine Leads', 'no leads')}`
+                  : `${payment.packageLabel} · ${payment.leadCount} Leads · ${label(SCOPE, payment.scope)}`],
                 [L('Betrag', 'Amount'), `${formatEuro(payment.grossCents)}${payment.discountCents ? L(` (Rabatt ${formatEuro(payment.discountCents)})`, ` (discount ${formatEuro(payment.discountCents)})`) : ''}`],
                 ['Status', label(PAYMENT_STATUS, payment.status)],
                 [L('Bankstatus', 'Bank status'), payment.pgStatus],
@@ -249,7 +324,9 @@ function PaymentDrawer({ id, onClose, onChanged }) {
                   />
                 ) : (
                   <p className="its-muted">
-                    {payment.status === 'paid'
+                    {payment.itTest
+                      ? L('IT-Testzahlung – es wird bewusst kein Lead-Auftrag angelegt.', 'IT test payment – no lead order is created on purpose.')
+                      : payment.status === 'paid'
                       ? L('Kein Auftrag verknüpft.', 'No order linked.')
                       : L('Ein Auftrag entsteht erst nach erfolgreicher Zahlung.', 'An order is only created after a successful payment.')}
                   </p>
@@ -333,6 +410,8 @@ export default function PaymentsPage({ onChanged }) {
     page: Number(params.get('page')) || 1,
   };
   const openId = params.get('id');
+  // Set by the bank return after an IT Support test payment.
+  const returned = params.get('payment');
   const { data, error, loading, reload } = useApi(view === 'list' ? '/payments' : null, { ...filters, limit: 25 });
   const counts = data?.counts || {};
 
@@ -399,6 +478,15 @@ export default function PaymentsPage({ onChanged }) {
 
       {view === 'audit' ? <AuditLog /> : (
         <>
+          {RETURN_BANNER[returned] ? (
+            <Banner
+              tone={RETURN_BANNER[returned][0]}
+              action={<Button size="sm" tone="ghost" onClick={() => update({ payment: '' })}>{L('Ausblenden', 'Dismiss')}</Button>}
+            >
+              {pick(RETURN_BANNER[returned][1])}
+            </Banner>
+          ) : null}
+          <TestPaymentCard />
           <div className="its-stats is-compact">
             <Stat
               label={L('Bezahlt, Auftrag fehlt', 'Paid, order missing')}

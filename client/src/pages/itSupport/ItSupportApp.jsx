@@ -4,7 +4,6 @@ import {
   CalendarClock,
   CreditCard,
   Database,
-  Gauge,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -128,7 +127,7 @@ function GlobalSearch() {
 }
 
 function Shell({ lang, onLang }) {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const overview = useApi('/overview');
@@ -183,19 +182,13 @@ function Shell({ lang, onLang }) {
           })}
         </nav>
         <div className="its-side-foot">
-          {isAdmin ? (
-            <Link to="/dashboard" className="its-nav-link">
-              <Gauge size={16} aria-hidden="true" />
-              <span>{L('Zum Admin-Portal', 'Back to admin portal')}</span>
-            </Link>
-          ) : null}
           {/* The whole block opens "My profile" (the link stretches over it); sign-out sits on top. */}
           <div className={`its-user${location.pathname.startsWith('/it-support/profile') ? ' is-active' : ''}`}>
             <Link to="/it-support/profile" className="its-user-link" aria-label={L('Mein Profil öffnen', 'Open my profile')}>
               <Avatar user={user} />
               <span className="its-user-text">
                 <strong>{user?.fullName || user?.email}</strong>
-                <em>{isAdmin ? 'Admin' : L('IT-Support', 'IT Support')}</em>
+                <em>{L('IT-Support', 'IT Support')}</em>
               </span>
             </Link>
             <button type="button" className="its-icon-btn" onClick={logout} aria-label={L('Abmelden', 'Sign out')} title={L('Abmelden', 'Sign out')}>
@@ -245,7 +238,8 @@ function Shell({ lang, onLang }) {
 export default function ItSupportApp() {
   const { role } = useAuth();
   const [lang, setLangState] = useState(getLang);
-  if (role !== ROLES.IT_SUPPORT && role !== ROLES.ADMIN) return <Navigate to="/dashboard" replace />;
+  // IT Support only: admins work in the admin portal, the technical side belongs to IT Support.
+  if (role !== ROLES.IT_SUPPORT) return <Navigate to="/dashboard" replace />;
   const changeLang = (next) => {
     if (next === lang) return;
     setLang(next);

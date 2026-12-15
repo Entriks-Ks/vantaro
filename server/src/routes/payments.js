@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../lib/auth.js';
 import { ROLES } from '../lib/roles.js';
 import {
+  checkoutItTestPayment,
   checkoutLeadPackage,
   completePaymentReturn,
   getPaymentForViewer,
@@ -150,6 +151,20 @@ router.post('/checkout', checkoutRateLimit, async (req, res) => {
         useOneTimeId: req.body?.useOneTimeId ?? req.body?.use_one_time_id ?? req.body?.useOneTimeDiscountId,
         acceptedTerms: req.body?.acceptedTerms ?? req.body?.accepted_terms,
       },
+      req,
+    );
+    res.status(201).json(result);
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
+/** IT Support console: 1,00 € / 0,01 € real-money test of the bank flow (no leads). */
+router.post('/test-checkout', requireRole(ROLES.IT_SUPPORT), checkoutRateLimit, async (req, res) => {
+  try {
+    const result = await checkoutItTestPayment(
+      req.user,
+      { packageId: req.body?.packageId ?? req.body?.package_id, browser: req.body?.browser },
       req,
     );
     res.status(201).json(result);

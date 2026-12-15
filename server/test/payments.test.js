@@ -95,6 +95,7 @@ const userA = addUser('token-a', { email: 'a@vantaro.test' });
 const userB = addUser('token-b', { email: 'b@vantaro.test' });
 const userC = addUser('token-c', { email: 'c@vantaro.test' });
 addUser('token-admin', { email: 'admin@vantaro.test', role: 'admin' });
+const itUser = addUser('token-it', { email: 'it@vantaro.test', role: 'it_support' });
 
 let server;
 let baseUrl;
@@ -428,5 +429,79 @@ describe('abuse protection', () => {
       await api('POST', `/${order.data.paymentId}/sync`, { token: 'token-a' });
     }
     assert.equal((await api('POST', `/${order.data.paymentId}/sync`, { token: 'token-a' })).status, 429);
+  });
+});
+
+describe('IT Support test payments', () => {
+  async function testCheckout(token, packageId) {
+    const result = await api('POST', '/test-checkout', { token, body: { packageId } });
+    if (result.status !== 201) return result;
+    const redirect = new URL(result.data.redirectUrl);
+    return { ...result, orderId: redirect.searchParams.get('id'), password: redirect.searchParams.get('password') };
+  }
+
+  test('only IT Support can start one (not advisors, not admins)', async () => {
+    assert.equal((await testCheckout('token-a', 'IT_TEST_100')).status, 403);
+    assert.equal((await testCheckout('token-admin', 'IT_TEST_100')).status, 403);
+  });
+
+  test('Berater checkout cannot buy a test package', async () => {
+    const result = await api('POST', '/checkout', {
+      token: 'token-a',
+      body: { packageId: 'IT_TEST_1', requestedCount: 10, acceptedTerms: true },
+    });
+    assert.equal(result.status, 400);
+  });
+
+  test('unknown test package is refused', async () => {
+    assert.equal((await testCheckout('token-it', 'IT_TEST_999')).status, 400);
+  });
+
+  for (const [packageId, cents] of [['IT_TEST_100', 100], ['IT_TEST_1', 1]]) {
+    test(`${packageId} charges ${cents} cent(s), creates no lead order and returns to the IT console`, async () => {
+      const order = await testCheckout('token-it', packageId);
+      assert.equal(order.status, 201);
+      const row = db.tables.lead_payments.find((entry) => entry.id === order.data.paymentId);
+      assert.equal(row.gross_cents, cents);
+      assert.equal(row.berater_id, itUser.id);
+      assert.equal(order.data.payment.itTest, true);
+
+      decideMockOrder(order.orderId, order.password, 'paid');
+      const back = await api('GET', `/return?token=${row.return_token}`);
+      assert.equal(back.status, 303);
+      assert.match(back.headers.get('location'), new RegExp(`/it-support/payments\\?id=${row.id}&payment=success`));
+
+      const paid = db.tables.lead_payments.find((entry) => entry.id === row.id);
+      assert.equal(paid.status, 'paid');
+      assert.equal(paid.request_id, null);
+
+      let sent;
+      for (let i = 0; i < 50 && !sent; i += 1) {
+        sent = sentConfirmations.find((entry) => entry.payment.id === row.id);
+        if (!sent) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(sent?.to, 'it@vantaro.test');
+
+      const invoice = await fetch(`${baseUrl}/api/payments/${row.id}/invoice`, { headers: { Authorization: 'Bearer token-it' } });
+      assert.equal(invoice.status, 200);
+      assert.equal(invoice.headers.get('content-type'), 'application/pdf');
+    });
+  }
+
+  test('declined test payments do not lock the IT Support account', async () => {
+    for (let i = 0; i < 6; i += 1) {
+      const order = await testCheckout('token-it', 'IT_TEST_1');
+      assert.equal(order.status, 201, `attempt ${i + 1}`);
+      decideMockOrder(order.orderId, order.password, 'failed');
+      await api('GET', `/return?token=${returnTokenFor(order.data.paymentId)}`);
+    }
+    assert.equal(auditEvents('suspicious_activity', (e) => e.user_id === itUser.id).length, 0);
+  });
+
+  test('test payments are hidden from the admin payment list', async () => {
+    const result = await api('GET', '/', { token: 'token-admin' });
+    assert.equal(result.status, 200);
+    assert.ok(result.data.payments.length > 0);
+    assert.ok(result.data.payments.every((payment) => !payment.itTest));
   });
 });

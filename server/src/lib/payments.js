@@ -5,7 +5,13 @@ import { ROLES } from './roles.js';
 import { listDirectoryUsers } from './users.js';
 import { tableMissing } from './leads.js';
 import { createLeadRequest } from './leadRequests.js';
-import { MIN_LEAD_PACK, packageById, packTotalCents } from './packages.js';
+import {
+  isItTestPackageId,
+  itTestPackageById,
+  MIN_LEAD_PACK,
+  packageById,
+  packTotalCents,
+} from './packages.js';
 import { getClientOrigin, getApiOrigin } from './clientOrigin.js';
 import { buildInvoicePdf, invoiceDownloadName } from './invoice.js';
 import { hasCustomMailer, sendPaymentConfirmationEmail } from './mailer.js';
@@ -100,6 +106,7 @@ export function toPublicPayment(row, extras = {}) {
     billingEmail: row.billing_email || null,
     billingCompany: row.billing_company || null,
     testMode: row.test_mode !== false,
+    itTest: isItTestPackageId(row.package_id),
     pgStatus: row.pg_status || null,
     pgOrderId: row.pg_order_id || null,
     approvalCode: row.pg_approval_code || null,
@@ -246,7 +253,8 @@ export async function listAllPayments() {
     .select('*')
     .order('created_at', { ascending: false });
   if (error) throw error;
-  return (data || []).map((row) => ({
+  // IT Support test payments live in the IT console only, not in the admin revenue view.
+  return (data || []).filter((row) => !isItTestPackageId(row.package_id)).map((row) => ({
     ...toPublicPayment(row),
     berater: users.get(row.berater_id) || null,
   }));
@@ -379,7 +387,8 @@ export async function finalizePaymentFromGateway(row, { beraterUser = null, req 
   const pgStatus = order?.status ? String(order.status) : outcome;
 
   if (outcome === 'paid') {
-    const request = await createLeadRequest(row.berater_id, {
+    // IT Support test payments only check the bank flow: no lead order, no admin notification.
+    const request = isItTestPackageId(row.package_id) ? null : await createLeadRequest(row.berater_id, {
       requestedCount: row.lead_count,
       leadType: row.lead_type || 'PKV',
       scope: row.scope,
@@ -389,10 +398,13 @@ export async function finalizePaymentFromGateway(row, { beraterUser = null, req 
       createdBy: beraterUser?.id || row.berater_id,
       notifyAdmins: true,
     });
+    const cancelRequest = () => (request
+      ? supabase.from('lead_requests').update({ status: 'cancelled', cancelled_at: now }).eq('id', request.id)
+      : null);
 
     const paidUpdate = {
       status: 'paid',
-      request_id: request.id,
+      request_id: request?.id || null,
       pg_status: pgStatus,
       card_brand: cardHints.brand || row.card_brand,
       card_last4: cardHints.last4 || row.card_last4,
@@ -419,18 +431,12 @@ export async function finalizePaymentFromGateway(row, { beraterUser = null, req 
     }
 
     if (error) {
-      await supabase.from('lead_requests').update({
-        status: 'cancelled',
-        cancelled_at: now,
-      }).eq('id', request.id);
+      await cancelRequest();
       throw error;
     }
 
     if (!data) {
-      await supabase.from('lead_requests').update({
-        status: 'cancelled',
-        cancelled_at: now,
-      }).eq('id', request.id);
+      await cancelRequest();
       const latest = await loadPaymentById(row.id);
       if (latest?.status === 'paid') await consumeReservedForPayment(row.id);
       return {
@@ -453,7 +459,7 @@ export async function finalizePaymentFromGateway(row, { beraterUser = null, req 
     });
     return {
       payment: toPublicPayment(data),
-      request: { ...request, payment: toPublicPayment(data) },
+      request: request ? { ...request, payment: toPublicPayment(data) } : null,
       outcome: 'paid',
       alreadyFinalized: false,
     };
@@ -488,7 +494,8 @@ export async function finalizePaymentFromGateway(row, { beraterUser = null, req 
       metadata: { pgStatus, grossCents: data.gross_cents },
     });
     // Too many declines → suspicious_activity, admin email, 429 on further checkouts.
-    await evaluateFailedPaymentLock(data.berater_id, { req });
+    // Declined IT Support tests (e.g. 0.01 € below the bank minimum) are expected and don't count.
+    if (!isItTestPackageId(data.package_id)) await evaluateFailedPaymentLock(data.berater_id, { req });
     return { payment: toPublicPayment(data), outcome: 'failed', alreadyFinalized: false };
   }
 
@@ -635,13 +642,31 @@ export async function checkoutLeadPackage(user, {
     }
   }
 
-  const apiOrigin = getApiOrigin();
-  const hppRedirectUrl = `${apiOrigin}/api/payments/return?token=${encodeURIComponent(returnToken)}`;
+  return startBankOrder(pending, {
+    user,
+    req,
+    browser,
+    description: `Lead package ${pkg.scope} x${count}`,
+    metadata: {
+      packageId: pkg.id,
+      leadCount: count,
+      grossCents,
+      discountCents: quoted.discountCents,
+      testMode: config.testMode,
+      termsAccepted: true,
+      termsVersion: CHECKOUT_TERMS_VERSION,
+    },
+  });
+}
+
+/** Create the ProCredit order for a pending lead_payments row and return the HPP redirect. */
+async function startBankOrder(pending, { user, req, browser, description, metadata }) {
+  const hppRedirectUrl = `${getApiOrigin()}/api/payments/return?token=${encodeURIComponent(pending.return_token)}`;
 
   try {
     const order = await createPurchaseOrder({
-      amountCents: netCents,
-      description: `Lead package ${pkg.scope} x${count}`,
+      amountCents: pending.gross_cents,
+      description,
       hppRedirectUrl,
       browser: browserFromRequest(req, browser),
     });
@@ -665,16 +690,7 @@ export async function checkoutLeadPackage(user, {
       userId: user.id,
       paymentId: updated.id,
       req,
-      metadata: {
-        packageId: pkg.id,
-        leadCount: count,
-        grossCents,
-        discountCents: quoted.discountCents,
-        pgOrderId: order.orderId,
-        testMode: config.testMode,
-        termsAccepted: true,
-        termsVersion: CHECKOUT_TERMS_VERSION,
-      },
+      metadata: { ...metadata, pgOrderId: order.orderId },
     });
 
     return {
@@ -693,6 +709,68 @@ export async function checkoutLeadPackage(user, {
       .eq('id', pending.id);
     throw error;
   }
+}
+
+/**
+ * IT Support only: real-money test payment (1,00 € or 0,01 €) through the live bank flow.
+ * Billed to the staff account itself (invoice + confirmation email go to them); creates no lead order.
+ */
+export async function checkoutItTestPayment(user, { packageId, browser } = {}, req = null) {
+  requireDb();
+  if (user?.role !== ROLES.IT_SUPPORT) {
+    throw fail('Nur IT-Support kann Testzahlungen starten.', 403);
+  }
+  const pkg = itTestPackageById(packageId);
+  if (!pkg) throw fail('Testpaket wurde nicht gefunden.');
+
+  const config = getProcreditConfig();
+  if (!config.configured) {
+    const missing = config.missing.length ? ` Fehlt noch: ${config.missing.join(', ')}.` : '';
+    throw fail(`ProCredit-Zahlung ist noch nicht vollständig konfiguriert.${missing}`, 503);
+  }
+
+  const billingName = [user.firstName, user.lastName].filter(Boolean).join(' ').trim()
+    || user.fullName
+    || null;
+  const { data: pending, error } = await supabase
+    .from('lead_payments')
+    .insert({
+      berater_id: user.id,
+      request_id: null,
+      package_id: pkg.id,
+      package_label: pkg.label,
+      scope: 'deutschlandweit',
+      lead_type: 'IT_TEST',
+      lead_count: 1,
+      net_cents: pkg.totalCents,
+      tax_cents: 0,
+      gross_cents: pkg.totalCents,
+      invoice_number: makeInvoiceNumber(),
+      status: 'pending',
+      method: 'card',
+      billing_name: billingName,
+      billing_email: user.email || null,
+      billing_company: 'VANTARO IT-Support',
+      test_mode: config.testMode,
+      return_token: crypto.randomBytes(24).toString('hex'),
+      paid_at: null,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+
+  return startBankOrder(pending, {
+    user,
+    req,
+    browser,
+    description: 'VANTARO IT test payment',
+    metadata: {
+      packageId: pkg.id,
+      grossCents: pkg.totalCents,
+      testMode: config.testMode,
+      itSupportTest: true,
+    },
+  });
 }
 
 export async function syncMyPayment(user, paymentId, req = null) {
@@ -742,6 +820,8 @@ export async function completePaymentReturn({ token, req = null } = {}) {
     : result.outcome === 'failed'
       ? 'failed'
       : 'pending';
-  const redirectTo = `${frontend}/dashboard/paket?payment=${status}&invoice=${encodeURIComponent(row.invoice_number || '')}`;
+  const redirectTo = isItTestPackageId(row.package_id)
+    ? `${frontend}/it-support/payments?id=${encodeURIComponent(row.id)}&payment=${status}`
+    : `${frontend}/dashboard/paket?payment=${status}&invoice=${encodeURIComponent(row.invoice_number || '')}`;
   return { ...result, redirectTo };
 }

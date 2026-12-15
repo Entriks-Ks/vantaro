@@ -18,7 +18,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
-  Wrench,
 } from 'lucide-react';
 import Brand from '../../components/Brand';
 import LanguageSwitch from '../../components/LanguageSwitch';
@@ -168,13 +167,6 @@ const ADMIN_NAV = [
     label: L('Konto', 'Account'),
     links: [
       { to: '/dashboard/zahlung', label: L('Zahlung', 'Payment'), icon: Landmark },
-    ],
-  },
-  {
-    label: L('Technik', 'Technical'),
-    links: [
-      // Admins can open the IT Support console to review its activity log.
-      { to: '/it-support', label: L('IT-Support-Konsole', 'IT support console'), icon: Wrench },
     ],
   },
 ];

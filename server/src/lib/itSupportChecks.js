@@ -121,7 +121,8 @@ export const PAYMENT_CHECKS = [
       'Die Zahlung ist eingegangen, der dazugehörige Auftrag fehlt. Der Berater bekommt dadurch keine Leads.',
       'The payment came in but the matching order is missing, so the advisor receives no leads.',
     ],
-    apply: (query) => query.eq('status', 'paid').is('request_id', null),
+    // IT Support test payments (lead_type IT_TEST) never get an order.
+    apply: (query) => query.eq('status', 'paid').is('request_id', null).neq('lead_type', 'IT_TEST'),
   },
   {
     id: 'pending_stale',

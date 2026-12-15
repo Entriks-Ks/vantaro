@@ -38,6 +38,16 @@ export async function checkoutLeadPackage(payload) {
   return parseResponse(response);
 }
 
+/** IT Support: start a 1,00 € / 0,01 € real bank test payment. Returns { redirectUrl, paymentId, payment }. */
+export async function checkoutItTestPayment(packageId) {
+  const response = await fetch(apiUrl('/api/payments/test-checkout'), {
+    method: 'POST',
+    headers: authHeaders(true),
+    body: JSON.stringify({ packageId, browser: collectBrowserPaymentMeta() }),
+  });
+  return parseResponse(response);
+}
+
 async function fetchPaymentInvoice(paymentId, { download = false } = {}) {
   const qs = download ? '?download=1' : '';
   const response = await fetch(

@@ -1,6 +1,6 @@
 # IT Support: Database page
 
-The IT Support console has a **Database** page (`/it-support/database`, under "Technical"). Admins can open it too. It is read-only: changes are made in Supabase, not in the console.
+The IT Support console has a **Database** page (`/it-support/database`, under "Technical"), for the IT Support role only. It is read-only: changes are made in Supabase, not in the console.
 
 - **Tables:** every table (including logins in `auth.users`) with what it is for, its exact row count, and how many tables it links to and is linked from.
 - **User data:** pick a user (or click **Database** in a user's panel on the Users page) to see every row that belongs to that login, grouped by table and column. The page also shows how many rows would be deleted or cleared if the login were deleted. Sections are found live from the foreign keys that point at `auth.users`, so new tables appear without code changes. Two links without a foreign key are added: console actions on the user (`it_support_audit_log.target_id`) and partner accounts of a main company (`user_metadata.energy_company_id`).

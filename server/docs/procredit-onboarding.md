@@ -71,3 +71,4 @@ Set `PAYMENT_ENCRYPTION_KEY` (`openssl rand -hex 32`) on the server: ProCredit o
 2. Switch to production API URL and production certificates
 3. Set `PROCREDIT_TEST_MODE=0`
 4. Confirm `PUBLIC_API_URL` / `API_PUBLIC_URL` points at the live API (for `/api/payments/return`)
+5. In the IT Support console → **Payments → Test payment**, run a **1,00 €** test with a real card (optionally **0,01 €**; the bank may decline it). These `IT_TEST_*` payments are billed to the IT Support account, create no lead order, are hidden from the admin payment list, and return to the console. Check the invoice PDF, the receipt email and the merchant portal, then refund there (the app has no refund API).

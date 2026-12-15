@@ -238,6 +238,7 @@ function discountLineLabel(slice) {
 }
 
 function itemDescription(payment, pricing) {
+  if (payment.itTest) return `VANTARO ${t('Testzahlung (IT-Support, keine Leads)', 'test payment (IT Support, no leads)')}`;
   const leadType = payment.leadType || 'PKV';
   const scope = scopeLabel(payment.scope);
   const base = `VANTARO ${t('Lead-Paket', 'lead package')} ${leadType} / ${scope}`;

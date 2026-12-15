@@ -31,6 +31,8 @@ services:
         sync: false
       - key: PROCREDIT_MERCHANT_ID
         sync: false
+      - key: PROCREDIT_ORDER_TYPE_RID
+        sync: false
       - key: PROCREDIT_CERT_PEM
         sync: false
       - key: PROCREDIT_KEY_PEM

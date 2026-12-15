@@ -67,6 +67,24 @@ export const PACKAGES = [
   },
 ];
 
+/**
+ * Real-money test payments for the IT Support console (bank integration checks in production).
+ * Never part of PACKAGES, so Berater checkout cannot buy them; a paid test creates no lead order.
+ */
+export const IT_TEST_PACKAGE_PREFIX = 'IT_TEST_';
+export const IT_TEST_PACKAGES = [
+  { id: 'IT_TEST_100', label: 'IT-Testzahlung 1,00 €', totalCents: 100 },
+  { id: 'IT_TEST_1', label: 'IT-Testzahlung 0,01 €', totalCents: 1 },
+];
+
+export function itTestPackageById(id) {
+  return IT_TEST_PACKAGES.find((pkg) => pkg.id === id) || null;
+}
+
+export function isItTestPackageId(id) {
+  return String(id || '').startsWith(IT_TEST_PACKAGE_PREFIX);
+}
+
 export function packageById(id) {
   return PACKAGES.find((pkg) => pkg.id === id) || null;
 }
